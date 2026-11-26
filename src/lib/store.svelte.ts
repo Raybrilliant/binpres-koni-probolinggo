@@ -11,7 +11,19 @@ export const PERIODE: string[] = Array.from({ length: 9 }, (_, i) => String(2027
 
 // Astro static site: env ber-prefix PUBLIC_ yang sampai ke client.
 // Kosong = same-origin (dev: proxy Vite → :3000, produksi: reverse proxy).
-export const API: string = (import.meta.env.PUBLIC_API_URL ?? '') as string;
+// Trailing slash dibuang agar tidak jadi double-slash saat digabung path.
+export const API: string = ((import.meta.env.PUBLIC_API_URL ?? '') as string).replace(/\/+$/, '');
+
+// Normalisasi URL berkas upload: database bisa menyimpan URL absolut domain lama
+// (atau path relatif). Selalu arahkan bagian /uploads/... ke backend aktif (API),
+// sehingga foto/dokumen lama tetap tampil walau domain backend berpindah lagi.
+export function assetUrl(url?: string | null): string {
+  if (!url) return '';
+  const s = String(url);
+  const i = s.indexOf('/uploads/');
+  if (i === -1) return s;
+  return `${API}${s.slice(i)}`;
+}
 
 // mapping id section frontend → nama koleksi di backend
 const SHEET: Record<string, string> = {

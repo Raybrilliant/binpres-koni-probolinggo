@@ -6,7 +6,7 @@
   import { fade, fly, scale } from 'svelte/transition';
   import { tick } from 'svelte';
   import gsap from 'gsap';
-  import { db, auth, login, logout, deleteRow, ui, notify, list, stats, fetchList, fetchStats, fetchRow, PER_PAGE } from '../lib/store.svelte';
+  import { db, auth, login, logout, deleteRow, ui, notify, list, stats, fetchList, fetchStats, fetchRow, PER_PAGE, assetUrl } from '../lib/store.svelte';
   import TambahForm from './TambahForm.svelte';
 
   // form tambah/edit inline (tanpa reload halaman)
@@ -503,7 +503,7 @@
                   <td class="px-3 py-3 text-gray-400">{(list.page - 1) * PER_PAGE + i + 1}</td>
                   {#each active.fields as f (f.key)}
                     <td class="px-3 py-3 font-medium">
-                      {#if f.type === 'date'}{prettyDate(String(row[f.key] ?? ''))}{:else if f.key === 'nama' && (active.id === 'atlit' || active.id === 'pelatih')}<span class="flex items-center gap-2.5">{#if String(row.foto ?? '').trim()}<img src={String(row.foto)} alt="" class="h-9 w-9 shrink-0 rounded-full object-cover object-top ring-2 ring-blue-100" loading="lazy" />{:else}<span class="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-blue-100 text-sm">{active.icon}</span>{/if}<span class="min-w-0">{row[f.key]}</span></span>{:else}{row[f.key]}{/if}
+                      {#if f.type === 'date'}{prettyDate(String(row[f.key] ?? ''))}{:else if f.key === 'nama' && (active.id === 'atlit' || active.id === 'pelatih')}<span class="flex items-center gap-2.5">{#if String(row.foto ?? '').trim()}<img src={assetUrl(String(row.foto))} alt="" class="h-9 w-9 shrink-0 rounded-full object-cover object-top ring-2 ring-blue-100" loading="lazy" />{:else}<span class="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-blue-100 text-sm">{active.icon}</span>{/if}<span class="min-w-0">{row[f.key]}</span></span>{:else}{row[f.key]}{/if}
                     </td>
                   {/each}
                   <td class="whitespace-nowrap px-3 py-3 text-right">
@@ -567,10 +567,10 @@
                 {#if !s}
                   <span class="text-gray-300">—</span>
                 {:else if k === 'foto' || k === 'bio'}
-                  {#if isUrl(s)}<a href={s} target="_blank" rel="noopener"><img src={s} alt={s} class="max-h-52 w-full rounded-xl object-cover ring-1 ring-gray-200 transition hover:ring-blue-300" /></a>{:else}{s}{/if}
+                  {#if isUrl(s)}<a href={assetUrl(s)} target="_blank" rel="noopener"><img src={assetUrl(s)} alt={s} class="max-h-52 w-full rounded-xl object-cover ring-1 ring-gray-200 transition hover:ring-blue-300" /></a>{:else}{s}{/if}
                 {:else if FILE_KEYS.has(k)}
                   {#if isUrl(s)}
-                    <a href={s} target="_blank" rel="noopener" class="inline-flex items-center gap-1.5 rounded-full bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-700 underline underline-offset-2 ring-1 ring-blue-100 hover:bg-blue-100">📎 Buka berkas</a>
+                    <a href={assetUrl(s)} target="_blank" rel="noopener" class="inline-flex items-center gap-1.5 rounded-full bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-700 underline underline-offset-2 ring-1 ring-blue-100 hover:bg-blue-100">📎 Buka berkas</a>
                   {:else}
                     <span class="inline-flex items-center gap-1.5 rounded-full bg-gray-50 px-3 py-1 text-xs font-semibold text-gray-500 ring-1 ring-gray-200">📎 {s}</span>
                   {/if}

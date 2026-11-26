@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { CABOR, db, ui, refresh, seedFromServer } from '../lib/store.svelte';
+  import { CABOR, db, ui, refresh, seedFromServer, assetUrl } from '../lib/store.svelte';
   import gsap from 'gsap';
   import { ScrollTrigger } from 'gsap/ScrollTrigger';
 
@@ -35,7 +35,7 @@
       nama: String(p.nama ?? ''),
       jabatan: String(p.jabatan ?? ''),
       bio: String(p.bio ?? ''),
-      foto: p.foto ? String(p.foto) : photos[i % photos.length],
+      foto: p.foto ? assetUrl(String(p.foto)) : photos[i % photos.length],
     }))
   );
   // ketua KONI dipisah ke kartu atas — dideteksi dari jabatan mengandung "ketua koni"

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { slide } from 'svelte/transition';
-	import { API, deleteUpload, uploadFile } from '../lib/store.svelte';
+	import { API, deleteUpload, uploadFile, assetUrl } from '../lib/store.svelte';
 
 	// value = URL berkas hasil upload (/uploads/xxx) — atau link lama dari data lama
 	let {
@@ -75,7 +75,7 @@
 {/if}
 {#if value}
 	<p class="mt-1 flex items-center gap-2 text-xs" transition:slide={{ duration: 120 }}>
-		<a href={value} target="_blank" rel="noopener" class="inline-flex items-center gap-1 font-medium text-blue-600 hover:text-blue-800">
+		<a href={assetUrl(value)} target="_blank" rel="noopener" class="inline-flex items-center gap-1 font-medium text-blue-600 hover:text-blue-800">
 			📎 Lihat berkas terunggah
 		</a>
 		<button type="button" class="rounded-lg bg-red-50 px-2 py-0.5 font-semibold text-red-600 transition hover:bg-red-100" onclick={clear}>Hapus</button>
