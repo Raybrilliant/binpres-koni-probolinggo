@@ -6,7 +6,7 @@
   import { fade, fly, scale } from 'svelte/transition';
   import { tick } from 'svelte';
   import gsap from 'gsap';
-  import { db, auth, login, logout, deleteRow, ui, notify, list, stats, fetchList, fetchStats, fetchRow, PER_PAGE, assetUrl } from '../lib/store.svelte';
+  import { db, auth, login, logout, deleteRow, ui, notify, list, stats, fetchList, fetchStats, fetchRow, exportExcel, PER_PAGE, assetUrl } from '../lib/store.svelte';
   import TambahForm from './TambahForm.svelte';
 
   // form tambah/edit inline (tanpa reload halaman)
@@ -21,6 +21,7 @@
   let password = $state('');
   let loginError = $state('');
   let busy = $state(false);
+  let exporting = $state(false);
 
   async function doLogin(e: SubmitEvent) {
     e.preventDefault();
@@ -109,14 +110,31 @@
 
   // pencarian server-side dengan debounce agar tidak nembak request per ketikan
   function applyFilter() {
-    if (active) fetchList(active.id, { page: 1, q: list.q, periode: list.periode });
+    if (active) fetchList(active.id, { page: 1, q: list.q, periode: list.periode, sort: list.sort, dir: list.dir });
   }
   function onSearch() {
     clearTimeout(searchTimer);
     searchTimer = setTimeout(applyFilter, 300);
   }
   function gotoPage(p: number) {
-    if (active) fetchList(active.id, { page: p, q: list.q, periode: list.periode });
+    if (active) fetchList(active.id, { page: p, q: list.q, periode: list.periode, sort: list.sort, dir: list.dir });
+  }
+
+  // urutkan tabel di server: klik header → asc → desc → (kembali) asc
+  function toggleSort(key: string) {
+    if (!active || list.loading) return;
+    const dir: 'asc' | 'desc' = list.sort === key && list.dir === 'asc' ? 'desc' : 'asc';
+    fetchList(active.id, { page: 1, q: list.q, periode: list.periode, sort: key, dir });
+  }
+
+  async function doExport() {
+    if (!active || exporting) return;
+    exporting = true;
+    try {
+      await exportExcel(active.id, { q: list.q, periode: list.periode, sort: list.sort, dir: list.dir });
+    } finally {
+      exporting = false;
+    }
   }
 
   function goToEdit(i: number) {
@@ -451,11 +469,22 @@
         <h1 class="flex items-center gap-2 text-2xl font-bold">
           <span>{active.icon}</span> {active.label}
         </h1>
-        <button
-          onclick={() => (form = { section: active.id, id: null })}
-          class="rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-blue-600/30 transition hover:bg-blue-700 active:scale-95">
-          + Tambah {active.label}
-        </button>
+        <div class="flex flex-wrap items-center gap-2">
+          {#if isAdmin}
+            <button
+              onclick={doExport}
+              disabled={exporting || list.loading}
+              title="Unduh seluruh data (mengikuti filter & urutan tabel)"
+              class="flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-emerald-600/30 transition hover:bg-emerald-700 active:scale-95 disabled:cursor-not-allowed disabled:opacity-60">
+              {#if exporting}<span class="spinner"></span> Mengekspor...{:else}⬇️ Export Excel{/if}
+            </button>
+          {/if}
+          <button
+            onclick={() => (form = { section: active.id, id: null })}
+            class="rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-blue-600/30 transition hover:bg-blue-700 active:scale-95">
+            + Tambah {active.label}
+          </button>
+        </div>
       </div>
 
       <div class="content-card rounded-2xl bg-white p-5 shadow-lg ring-1 ring-gray-100">
@@ -481,9 +510,23 @@
           <table class="w-full text-left text-sm">
             <thead>
               <tr class="border-b-2 border-blue-100 text-xs uppercase tracking-wide text-blue-600">
-                <th class="px-3 py-3">No</th>
+                <th class="px-3 py-3" aria-sort={list.sort === 'id' ? (list.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
+                  <button type="button" class="inline-flex items-center gap-1 transition hover:text-blue-800" onclick={() => toggleSort('id')}>
+                    No
+                    <span class="text-[10px] {list.sort === 'id' ? 'text-blue-600' : 'text-gray-300'}">{#if list.sort === 'id'}{list.dir === 'asc' ? '▲' : '▼'}{:else}↕{/if}</span>
+                  </button>
+                </th>
                 {#each active.fields as f (f.key)}
-                  <th class="px-3 py-3">{f.label}</th>
+                  <th class="px-3 py-3" aria-sort={list.sort === f.key ? (list.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
+                    <button
+                      type="button"
+                      class="inline-flex items-center gap-1 transition hover:text-blue-800"
+                      title="Urutkan berdasarkan {f.label}"
+                      onclick={() => toggleSort(f.key)}>
+                      {f.label}
+                      <span class="text-[10px] {list.sort === f.key ? 'text-blue-600' : 'text-gray-300'}">{#if list.sort === f.key}{list.dir === 'asc' ? '▲' : '▼'}{:else}↕{/if}</span>
+                    </button>
+                  </th>
                 {/each}
                 <th class="px-3 py-3 text-right">Aksi</th>
               </tr>
@@ -579,7 +622,7 @@
                 {:else if k === 'createdAt'}
                   {prettyTimestamp(v)}
                 {:else if isUrl(s)}
-                  <a href={s} target="_blank" rel="noopener" class="font-medium text-blue-600 underline underline-offset-2 hover:text-blue-800">📎 Buka berkas</a>
+                  <a href={assetUrl(s)} target="_blank" rel="noopener" class="font-medium text-blue-600 underline underline-offset-2 hover:text-blue-800">📎 Buka berkas</a>
                 {:else}
                   {s}
                 {/if}
@@ -602,7 +645,7 @@
                   {#if String(p.piagam || '').trim()}
                     {@const pu = String(p.piagam).trim()}
                     {#if isUrl(pu)}
-                      <a href={pu} target="_blank" rel="noopener" class="mt-2 inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1 text-xs font-semibold text-blue-700 underline underline-offset-2 ring-1 ring-blue-100 hover:bg-blue-50">📎 Piagam — buka berkas</a>
+                      <a href={assetUrl(pu)} target="_blank" rel="noopener" class="mt-2 inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1 text-xs font-semibold text-blue-700 underline underline-offset-2 ring-1 ring-blue-100 hover:bg-blue-50">📎 Piagam — buka berkas</a>
                     {:else}
                       <span class="mt-2 inline-flex items-center gap-1.5 rounded-full bg-gray-50 px-3 py-1 text-xs font-semibold text-gray-500 ring-1 ring-gray-200">📎 {pu}</span>
                     {/if}
@@ -614,16 +657,16 @@
         {/if}
       </div>
     </div>
+  {/if}
 
-    {#if ui.toast}
-      <div
-        class="fixed bottom-6 right-6 z-50 flex items-center gap-2 rounded-2xl bg-blue-600 px-5 py-3 text-sm font-semibold text-white shadow-2xl shadow-blue-600/30"
-        role="status"
-        in:fly={{ y: 16, duration: 200 }}
-        out:fade={{ duration: 150 }}>
-        ✅ {ui.toast}
-      </div>
-    {/if}
+  {#if ui.toast}
+    <div
+      class="fixed bottom-6 right-6 z-50 flex items-center gap-2 rounded-2xl bg-blue-600 px-5 py-3 text-sm font-semibold text-white shadow-2xl shadow-blue-600/30"
+      role="status"
+      in:fly={{ y: 16, duration: 200 }}
+      out:fade={{ duration: 150 }}>
+      ✅ {ui.toast}
+    </div>
   {/if}
 </div>
 {/if}

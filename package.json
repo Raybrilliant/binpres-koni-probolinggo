@@ -13,10 +13,10 @@
     "astro": "astro"
   },
   "dependencies": {
-    "@astrojs/node": "^11.1.7",
-    "@astrojs/svelte": "^9.0.1",
+    "@astrojs/node": "11.1.14",
+    "@astrojs/svelte": "9.1.6",
     "@tailwindcss/vite": "^4.3.3",
-    "astro": "^7.2.6",
+    "astro": "7.4.13",
     "gsap": "^3.15.0",
     "svelte": "^5.56.10",
     "tailwindcss": "^4.3.3",

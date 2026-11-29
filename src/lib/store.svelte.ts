@@ -14,15 +14,27 @@ export const PERIODE: string[] = Array.from({ length: 9 }, (_, i) => String(2027
 // Trailing slash dibuang agar tidak jadi double-slash saat digabung path.
 export const API: string = ((import.meta.env.PUBLIC_API_URL ?? '') as string).replace(/\/+$/, '');
 
+// Domain backend lama yang masih tersimpan di database (foto/dokumen/piagam).
+// Semua URL yang mengarah ke host ini diterjemahkan ke backend aktif.
+const LEGACY_HOSTS = new Set(['binpres-koni-backend.raybrilliant.my.id']);
+
 // Normalisasi URL berkas upload: database bisa menyimpan URL absolut domain lama
 // (atau path relatif). Selalu arahkan bagian /uploads/... ke backend aktif (API),
 // sehingga foto/dokumen lama tetap tampil walau domain backend berpindah lagi.
 export function assetUrl(url?: string | null): string {
   if (!url) return '';
-  const s = String(url);
+  const s = String(url).trim();
+  if (!s) return '';
+
+  // path relatif atau URL absolut yang memuat /uploads/... → backend aktif
   const i = s.indexOf('/uploads/');
-  if (i === -1) return s;
-  return `${API}${s.slice(i)}`;
+  if (i !== -1) return `${API}${s.slice(i)}`;
+
+  // URL absolut berdomain backend lama → ganti origin, pertahankan path/query/hash
+  const m = s.match(/^(?:https?:)?\/\/([^/?#]+)(.*)$/i);
+  if (m && LEGACY_HOSTS.has(m[1].toLowerCase())) return `${API}${m[2]}`;
+
+  return s;
 }
 
 // mapping id section frontend → nama koleksi di backend
@@ -201,23 +213,34 @@ export const list = $state({
   page: 1,
   q: '',
   periode: '',
+  sort: '',
+  dir: 'asc' as 'asc' | 'desc',
   rows: [] as Row[],
   total: 0,
   loading: false,
 });
 let listSeq = 0;
 
-export async function fetchList(sectionId: string, opts: { page?: number; q?: string; periode?: string } = {}) {
+export async function fetchList(
+  sectionId: string,
+  opts: { page?: number; q?: string; periode?: string; sort?: string; dir?: 'asc' | 'desc' } = {},
+) {
   const seq = ++listSeq; // guard respons lambat menimpa yang baru
   list.section = sectionId;
   list.page = opts.page ?? 1;
   list.q = opts.q ?? '';
   list.periode = opts.periode ?? '';
+  list.sort = opts.sort ?? '';
+  list.dir = opts.dir === 'desc' ? 'desc' : 'asc';
   list.loading = true;
   try {
     const p = new URLSearchParams({ page: String(list.page), perPage: String(PER_PAGE) });
     if (list.q) p.set('q', list.q);
     if (list.periode) p.set('periode', list.periode);
+    if (list.sort) {
+      p.set('sort', list.sort);
+      p.set('dir', list.dir);
+    }
     const j = await api(`/api/${SHEET[sectionId] ?? sectionId}?${p}`);
     if (seq === listSeq && j.ok) {
       list.rows = j.data ?? [];
@@ -233,8 +256,50 @@ export async function fetchList(sectionId: string, opts: { page?: number; q?: st
 // tarik ulang halaman aktif setelah mutasi (tambah/edit/hapus); mundur 1 halaman kalau kosong
 export async function refetchList() {
   if (!list.section) return;
-  await fetchList(list.section, { page: list.page, q: list.q, periode: list.periode });
-  if (!list.rows.length && list.page > 1) await fetchList(list.section, { page: list.page - 1, q: list.q, periode: list.periode });
+  const opts = { q: list.q, periode: list.periode, sort: list.sort, dir: list.dir };
+  await fetchList(list.section, { page: list.page, ...opts });
+  if (!list.rows.length && list.page > 1) await fetchList(list.section, { page: list.page - 1, ...opts });
+}
+
+// unduh seluruh data satu menu sebagai .xlsx (mengikuti filter & urutan tabel aktif)
+export async function exportExcel(
+  sectionId: string,
+  opts: { q?: string; periode?: string; sort?: string; dir?: 'asc' | 'desc' } = {},
+): Promise<boolean> {
+  const p = new URLSearchParams();
+  if (opts.q) p.set('q', opts.q);
+  if (opts.periode) p.set('periode', opts.periode);
+  if (opts.sort) {
+    p.set('sort', opts.sort);
+    p.set('dir', opts.dir ?? 'asc');
+  }
+  try {
+    const res = await fetch(`${API}/api/export/${SHEET[sectionId] ?? sectionId}?${p}`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+    });
+    if (!res.ok) {
+      const j = await res.json().catch(() => null);
+      notify(j?.error ?? 'Gagal mengekspor data');
+      return false;
+    }
+    const blob = await res.blob();
+    const label = db.sections.find((s) => s.id === sectionId)?.label ?? sectionId;
+    const slug = label.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+    const stamp = new Date().toISOString().slice(0, 10);
+    const href = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = href;
+    a.download = `${slug}-${stamp}.xlsx`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(href), 2000);
+    notify('Data berhasil diekspor ke Excel');
+    return true;
+  } catch {
+    notify('Tidak dapat terhubung ke server');
+    return false;
+  }
 }
 
 // ambil satu baris penuh dari server (form edit & modal detail)
