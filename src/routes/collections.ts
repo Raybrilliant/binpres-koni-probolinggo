@@ -1,8 +1,9 @@
 import { Elysia, t } from 'elysia';
-import { and, asc, eq, ilike, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, ilike, or, sql } from 'drizzle-orm';
 import { db } from '../db';
 import { atlit, cabor, jadwalLatihan, klub, medali, pelatih, pengurus, prestasi, users } from '../db/schema';
 import { removeUploads } from '../lib/files';
+import { buildXlsx } from '../lib/xlsx';
 import { adminGuard, authGuard, authPlugin } from '../plugins/auth';
 
 // ==== Registry koleksi: tabel + field yang boleh ditulis dari client ====
@@ -118,6 +119,75 @@ const BODY_SCHEMA: Record<string, any> = {
   }),
 };
 
+// field yang boleh dipakai ?sort= — whitelist agar nama kolom tidak bisa disuntik dari query
+const SORTABLE: Record<string, string[]> = Object.fromEntries(
+  Object.entries(FIELDS).map(([name, fields]) => [name, ['id', 'createdAt', ...fields]]),
+);
+
+// kolom & judul untuk export Excel (mengikuti data yang ditampilkan di tabel admin)
+const EXPORT_COLUMNS: Record<string, { key: string; label: string }[]> = {
+  atlit: [
+    { key: 'nama', label: 'Nama' },
+    { key: 'tempatLahir', label: 'Tempat Lahir' },
+    { key: 'tanggalLahir', label: 'Tanggal Lahir' },
+    { key: 'jenisKelamin', label: 'Jenis Kelamin' },
+    { key: 'alamat', label: 'Alamat' },
+    { key: 'cabor', label: 'Cabang Olahraga' },
+    { key: 'proyeksiPorprov', label: 'Proyeksi Porprov X' },
+  ],
+  pelatih: [
+    { key: 'nama', label: 'Nama' },
+    { key: 'alamat', label: 'Alamat' },
+    { key: 'jenisKelamin', label: 'Jenis Kelamin' },
+    { key: 'lisensi', label: 'Lisensi Pelatih' },
+    { key: 'cabor', label: 'Cabang Olahraga' },
+  ],
+  jadwal_latihan: [
+    { key: 'tempat', label: 'Tempat Latihan' },
+    { key: 'cabor', label: 'Cabang Olahraga' },
+    { key: 'hari', label: 'Hari Latihan' },
+    { key: 'jam', label: 'Jam Latihan' },
+  ],
+  klub: [
+    { key: 'nama', label: 'Nama Klub/Dojang/Perguruan' },
+    { key: 'cabang', label: 'Cabang Olahraga' },
+    { key: 'alamat', label: 'Alamat' },
+  ],
+  medali: [
+    { key: 'cabor', label: 'Cabang Olahraga' },
+    { key: 'periode', label: 'Periode' },
+    { key: 'targetEmas', label: 'Target Emas' },
+    { key: 'targetPerak', label: 'Target Perak' },
+    { key: 'targetPerunggu', label: 'Target Perunggu' },
+    { key: 'hasilEmas', label: 'Perolehan Emas' },
+    { key: 'hasilPerak', label: 'Perolehan Perak' },
+    { key: 'hasilPerunggu', label: 'Perolehan Perunggu' },
+  ],
+  users: [
+    { key: 'nama', label: 'Nama' },
+    { key: 'username', label: 'Username' },
+    { key: 'cabor', label: 'Cabang Olahraga' },
+    { key: 'role', label: 'Role' },
+  ],
+  pengurus: [
+    { key: 'nama', label: 'Nama' },
+    { key: 'jabatan', label: 'Jabatan' },
+    { key: 'bio', label: 'Biodata' },
+  ],
+  cabor: [{ key: 'nama', label: 'Nama Cabang Olahraga' }],
+};
+
+const EXPORT_TITLE: Record<string, string> = {
+  atlit: 'Data Atlit',
+  pelatih: 'Data Pelatih',
+  jadwal_latihan: 'Data Jadwal Latihan',
+  klub: 'Data Klub',
+  medali: 'Data Medali',
+  users: 'Data User',
+  pengurus: 'Data Pengurus',
+  cabor: 'Data Cabor',
+};
+
 // field yang dicari saat ?q= (ILIKE — ponytail: full scan; tambah index pg_trgm GIN kalau data tembus 100rb+ baris)
 const SEARCH: Record<string, string[]> = {
   atlit: ['nama', 'tempatLahir', 'jenisKelamin', 'alamat', 'cabor', 'proyeksiPorprov'],
@@ -129,6 +199,15 @@ const SEARCH: Record<string, string[]> = {
   pengurus: ['nama', 'jabatan', 'bio'],
   cabor: ['nama'],
 };
+
+// urutan untuk endpoint daftar & export: whitelist kolom, teks diurutkan case-insensitive
+function orderFor(name: string, table: any, query: { sort?: string; dir?: 'asc' | 'desc' }) {
+  const key = String(query.sort ?? '');
+  const col = SORTABLE[name]?.includes(key) ? table[key] : table.id;
+  // kolom teks → lower() agar "Budi" dan "budi" tidak terpisah; kolom angka/timestamp apa adanya
+  const expr = key && key !== 'id' && key !== 'createdAt' && !NUMERIC.has(key) ? sql`lower(${col})` : col;
+  return [query.dir === 'desc' ? desc(expr) : asc(expr), asc(table.id)];
+}
 
 export const collectionRoutes = new Elysia({ name: 'collections' }).use(authPlugin);
 
@@ -157,11 +236,12 @@ for (const [name, table] of Object.entries(TABLES)) {
         conds.push(or(...SEARCH[name].map((c) => ilike(table[c], like))));
       }
       const where = conds.length ? and(...conds) : undefined;
+      // urutkan sesuai ?sort= (whitelist kolom) & ?dir=; fallback id asc seperti sebelumnya
       let rows: any[] = await db
         .select()
         .from(table)
         .where(where)
-        .orderBy(asc(table.id))
+        .orderBy(...orderFor(name, table, query))
         .limit(perPage)
         .offset((page - 1) * perPage);
       if (name === 'users') rows = rows.map(({ passwordHash: _p, algo: _a, ...rest }) => rest);
@@ -175,10 +255,12 @@ for (const [name, table] of Object.entries(TABLES)) {
         perPage: t.Optional(t.Numeric()),
         q: t.Optional(t.String({ maxLength: 100 })),
         periode: t.Optional(t.String({ maxLength: 30 })),
+        sort: t.Optional(t.String({ maxLength: 40 })),
+        dir: t.Optional(t.Union([t.Literal('asc'), t.Literal('desc')])),
       }),
       detail: {
         ...detail,
-        description: `Daftar ${name} terpaginasi (server-side). Query: page, perPage (maks 100), q (pencarian), periode (khusus medali). Balasan { data, total }.`,
+        description: `Daftar ${name} terpaginasi (server-side). Query: page, perPage (maks 100), q (pencarian), periode (khusus medali), sort & dir (urutan kolom, asc/desc). Balasan { data, total }.`,
       },
     },
   );
@@ -326,6 +408,63 @@ for (const [name, table] of Object.entries(TABLES)) {
       beforeHandle: guards,
       body: BODY_SCHEMA[name],
       detail: { ...detail, description: `Ubah ${name} berdasarkan id. ${detail.description}` },
+    },
+  );
+
+  // ===== export Excel (khusus admin) — seluruh baris hasil filter, bukan hanya satu halaman =====
+  collectionRoutes.get(
+    `/api/export/${name}`,
+    async function exportExcel({ user, isAdmin, query, set }) {
+      const conds: any[] = [];
+      if (owned && !isAdmin) conds.push(eq(table.createdBy, user!.username));
+      if (name === 'medali' && query.periode) conds.push(eq(table.periode, query.periode));
+      if (query.q) {
+        const like = `%${query.q}%`;
+        conds.push(or(...SEARCH[name].map((c) => ilike(table[c], like))));
+      }
+      const where = conds.length ? and(...conds) : undefined;
+      const rows: any[] = await db
+        .select()
+        .from(table)
+        .where(where)
+        .orderBy(...orderFor(name, table, query));
+
+      const columns = EXPORT_COLUMNS[name];
+      const body = rows.map((row) =>
+        columns.map((c) => {
+          const v = row[c.key];
+          return v == null ? '' : typeof v === 'number' ? v : String(v);
+        }),
+      );
+      const bytes = buildXlsx(
+        columns.map((c) => c.label),
+        body,
+        EXPORT_TITLE[name] ?? name,
+      );
+
+      const slug = (EXPORT_TITLE[name] ?? name).replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+      const filename = `${slug}-${new Date().toISOString().slice(0, 10)}.xlsx`;
+      set.headers['cache-control'] = 'no-store';
+      return new Response(new Blob([bytes]), {
+        headers: {
+          'content-type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          'content-disposition': `attachment; filename="${filename}"`,
+          'cache-control': 'no-store',
+        },
+      });
+    },
+    {
+      beforeHandle: [authGuard, adminGuard],
+      query: t.Object({
+        q: t.Optional(t.String({ maxLength: 100 })),
+        periode: t.Optional(t.String({ maxLength: 30 })),
+        sort: t.Optional(t.String({ maxLength: 40 })),
+        dir: t.Optional(t.Union([t.Literal('asc'), t.Literal('desc')])),
+      }),
+      detail: {
+        ...detail,
+        description: `Unduh data ${name} sebagai berkas Excel (.xlsx) — seluruh baris, mengikuti filter q/periode dan urutan sort/dir yang sama dengan tabel. Khusus admin.`,
+      },
     },
   );
 
