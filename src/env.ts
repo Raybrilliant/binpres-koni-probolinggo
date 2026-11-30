@@ -10,6 +10,9 @@ export const ENV = {
     .map((s) => s.trim())
     .filter(Boolean),
   DB_URL: def(Bun.env.DB_URL, ''),
+  // Basis URL publik backend untuk tautan absolut (mis. hyperlink Excel).
+  // Kosong = ikut origin request. Contoh: https://backend.binpreskonikotaprobolinggo.com
+  PUBLIC_BASE_URL: def(Bun.env.PUBLIC_BASE_URL, '').replace(/\/+$/, ''),
   UPLOAD_DIR: def(Bun.env.UPLOAD_DIR, 'uploads'),
   RATE_LIMIT: Number(Bun.env.RATE_LIMIT ?? 300),
 };

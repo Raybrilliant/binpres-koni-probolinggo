@@ -51,7 +51,8 @@ Catatan:
 - `cabor` (46 cabang, khusus admin) di-CRUD lewat koleksi generik; seed awal: `bun run cabor:seed` (idempotent). Nama unik case-insensitive — duplikat ditolak 409. Data lama yang memakai nama cabor yang dihapus tetap tersimpan (kolom teks, tanpa FK).
 - RBAC: admin (`cabor = Semua` / role selain Operator) melihat semuanya; operator hanya melihat & mengubah data yang ia buat (`createdBy`), dan cabor data yang ia buat dikunci ke cabor akunnya di sisi server.
 - Field dokumen (kk/akte/ktp/piagam/fileLisensi/foto) berisi URL hasil `/api/upload`, bukan lagi link Google Drive.
-- Tautan berkas di Excel dibuat absolut dari origin request (menghormati `x-forwarded-proto`/`x-forwarded-host` bila di belakang reverse proxy).
+- Tautan berkas di Excel dibuat absolut dari `PUBLIC_BASE_URL` (bila diset) atau origin request (menghormati `x-forwarded-proto`/`x-forwarded-host` bila di belakang reverse proxy). Bagian `/uploads/...` selalu diarahkan ke backend aktif, jadi data lama berisi URL domain lama tetap benar.
+- Normalisasi data lama sekali jalan: `bun run fix:urls` (dry-run) lalu `bun run fix:urls --apply` — mengubah URL absolut `https://<host>/uploads/<file>` di DB menjadi `/uploads/<file>`. Link eksternal tidak disentuh dan aman dijalankan ulang.
 - Menghapus data otomatis menghapus berkas terkait; mengganti dokumen menghapus berkas lamanya.
 
 ## Keamanan & performa
@@ -65,6 +66,7 @@ Catatan:
 ## Produksi
 
 1. `JWT_SECRET` wajib diganti (server menolak jalan bila masih default).
-2. Arahkan reverse proxy (Nginx/Caddy) `/api` + `/uploads` + `/swagger` ke port ini, dan set `CORS_ORIGIN` ke domain frontend.
-3. Backup rutin database PostgreSQL (`pg_dump`).
-4. Berkas unggahan tersimpan di `uploads/` — ikutkan ke backup, atau pindahkan ke object storage (S3) bila volume membesar.
+2. Set `PUBLIC_BASE_URL` ke URL publik API (mis. `https://backend.binpreskonikotaprobolinggo.com`) agar tautan berkas selalu absolut ke domain aktif.
+3. Arahkan reverse proxy (Nginx/Caddy) `/api` + `/uploads` + `/swagger` ke port ini, dan set `CORS_ORIGIN` ke domain frontend.
+4. Backup rutin database PostgreSQL (`pg_dump`).
+5. Berkas unggahan tersimpan di `uploads/` — ikutkan ke backup, atau pindahkan ke object storage (S3) bila volume membesar.

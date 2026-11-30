@@ -3,6 +3,7 @@ import { and, asc, desc, eq, ilike, inArray, or, sql } from 'drizzle-orm';
 import { db } from '../db';
 import { atlit, cabor, jadwalLatihan, klub, medali, pelatih, pengurus, prestasi, users } from '../db/schema';
 import { removeUploads } from '../lib/files';
+import { absoluteUrl } from '../lib/publicUrl';
 import { buildXlsx, type SheetSpec } from '../lib/xlsx';
 import { adminGuard, authGuard, authPlugin } from '../plugins/auth';
 
@@ -192,22 +193,6 @@ const EXPORT_TITLE: Record<string, string> = {
   pengurus: 'Data Pengurus',
   cabor: 'Data Cabor',
 };
-
-// URL absolut untuk hyperlink Excel. Berkas upload disimpan relatif (/uploads/...),
-// sedangkan Excel hanya bisa membuka tautan absolut — origin diambil dari request
-// (menghormati reverse proxy lewat x-forwarded-proto/host).
-function absoluteUrl(value: string, request: Request): string | null {
-  if (/^https?:\/\//i.test(value)) return value;
-  if (!value.startsWith('/')) return null;
-  const u = new URL(request.url);
-  const proto = request.headers.get('x-forwarded-proto')?.split(',')[0]?.trim() || u.protocol.replace(':', '');
-  const host = request.headers.get('x-forwarded-host')?.split(',')[0]?.trim() || u.host;
-  try {
-    return new URL(value, `${proto}://${host}`).toString();
-  } catch {
-    return null;
-  }
-}
 
 // field yang dicari saat ?q= (ILIKE — ponytail: full scan; tambah index pg_trgm GIN kalau data tembus 100rb+ baris)
 const SEARCH: Record<string, string[]> = {
