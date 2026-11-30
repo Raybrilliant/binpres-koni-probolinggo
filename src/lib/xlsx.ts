@@ -2,7 +2,14 @@
 // ZIP ditulis dengan metode "stored" (tanpa kompresi) — tetap arsip ZIP sah dan
 // dibuka normal oleh Excel/LibreOffice/Google Sheets. Cukup untuk tabel data admin.
 
-export type CellValue = string | number | null | undefined;
+/** Sel teks berhyperlink: `text` tampil di sel, `href` jadi target klik. */
+export type CellValue = string | number | null | undefined | { text: string; href: string };
+
+export type SheetSpec = {
+  title: string;
+  headers: string[];
+  rows: CellValue[][];
+};
 
 const CRC_TABLE = (() => {
   const t = new Uint32Array(256);
@@ -131,33 +138,57 @@ function cell(ref: string, value: CellValue, styleId?: number): string {
   return `<c r="${ref}"${style} t="inlineStr"><is><t xml:space="preserve">${escapeXml(text)}</t></is></c>`;
 }
 
+// fontId 2 + cellXfs 2 = gaya hyperlink (biru bergaris bawah)
 const STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-<fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font></fonts>
+<fonts count="3"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font><font><u/><sz val="11"/><color rgb="FF0563C1"/><name val="Calibri"/></font></fonts>
 <fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF1D4ED8"/><bgColor indexed="64"/></patternFill></fill></fills>
 <borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>
 <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-<cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/></cellXfs>
+<cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/><xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs>
 </styleSheet>`;
 
-/** Bangun berkas .xlsx (satu sheet) dari header + baris. Angka dikirim sebagai sel numerik. */
-export function buildXlsx(headers: string[], rows: CellValue[][], sheetTitle = 'Data'): Uint8Array<ArrayBuffer> {
-  const sheetName = (sheetTitle.replace(/[\[\]:*?/\\]/g, ' ').trim() || 'Data').slice(0, 31);
+// nama sheet: buang karakter terlarang, batasi 31 huruf, jaga keunikan
+function sheetName(raw: string, used: Set<string>): string {
+  const base = (raw.replace(/[\[\]:*?/\\]/g, ' ').trim() || 'Data').slice(0, 31);
+  let name = base;
+  let i = 2;
+  while (used.has(name.toLowerCase())) {
+    const suffix = ` (${i++})`;
+    name = base.slice(0, 31 - suffix.length) + suffix;
+  }
+  used.add(name.toLowerCase());
+  return name;
+}
+
+function buildSheet(spec: SheetSpec, used: Set<string>) {
+  const name = sheetName(spec.title, used);
+  const { headers, rows } = spec;
+  const textOf = (v: CellValue) => (v && typeof v === 'object' ? v.text : v == null ? '' : String(v));
 
   // lebar kolom mengikuti isi terpanjang (dibatasi agar tidak terlalu lebar)
   const widths = headers.map((h, i) => {
     let max = String(h).length;
-    for (const row of rows) max = Math.max(max, String(row[i] ?? '').length);
+    for (const row of rows) max = Math.max(max, textOf(row[i]).length);
     return Math.min(60, Math.max(10, max + 2));
   });
 
-  const headerXml = `<row r="1">${headers
-    .map((h, i) => cell(`${colName(i + 1)}1`, h, 1))
-    .join('')}</row>`;
+  const links: { ref: string; href: string }[] = [];
+  const render = (ref: string, value: CellValue) => {
+    if (value && typeof value === 'object') {
+      const text = value.text ?? '';
+      if (!text) return `<c r="${ref}"/>`;
+      if (value.href) links.push({ ref, href: value.href });
+      return `<c r="${ref}" s="2" t="inlineStr"><is><t xml:space="preserve">${escapeXml(text)}</t></is></c>`;
+    }
+    return cell(ref, value);
+  };
+
+  const headerXml = `<row r="1">${headers.map((h, i) => cell(`${colName(i + 1)}1`, h, 1)).join('')}</row>`;
   const bodyXml = rows
     .map((row, r) => {
       const n = r + 2;
-      return `<row r="${n}">${row.map((v, i) => cell(`${colName(i + 1)}${n}`, v)).join('')}</row>`;
+      return `<row r="${n}">${row.map((v, i) => render(`${colName(i + 1)}${n}`, v)).join('')}</row>`;
     })
     .join('');
 
@@ -165,16 +196,59 @@ export function buildXlsx(headers: string[], rows: CellValue[][], sheetTitle = '
   const colsXml = widths
     .map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`)
     .join('');
+  const hyperXml = links.length
+    ? `<hyperlinks>${links.map((l, i) => `<hyperlink ref="${l.ref}" r:id="rId${i + 1}"/>`).join('')}</hyperlinks>`
+    : '';
 
-  const sheet = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  const xml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
 <sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>
 <cols>${colsXml}</cols>
 <sheetData>${headerXml}${bodyXml}</sheetData>
 <autoFilter ref="A1:${lastRef}"/>
+${hyperXml}
 </worksheet>`;
 
-  const parts = [
+  const rels = links.length
+    ? `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+${links
+  .map(
+    (l, i) =>
+      `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="${escapeXml(l.href)}" TargetMode="External"/>`,
+  )
+  .join('\n')}
+</Relationships>`
+    : null;
+
+  return { name, xml, rels };
+}
+
+/**
+ * Bangun berkas .xlsx dari satu atau beberapa sheet. Angka jadi sel numerik;
+ * sel berupa `{ text, href }` jadi hyperlink yang bisa diklik di Excel.
+ */
+export function buildXlsx(sheets: SheetSpec[]): Uint8Array<ArrayBuffer> {
+  const used = new Set<string>();
+  const built = sheets.map((s) => buildSheet(s, used));
+
+  const sheetTags = built
+    .map((s, i) => `<sheet name="${escapeXml(s.name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`)
+    .join('');
+  const sheetRelTags = built
+    .map(
+      (_, i) =>
+        `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`,
+    )
+    .join('\n');
+  const sheetOverrides = built
+    .map(
+      (_, i) =>
+        `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`,
+    )
+    .join('\n');
+
+  const parts: { name: string; data: string }[] = [
     {
       name: '[Content_Types].xml',
       data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -182,7 +256,7 @@ export function buildXlsx(headers: string[], rows: CellValue[][], sheetTitle = '
 <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
 <Default Extension="xml" ContentType="application/xml"/>
 <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
-<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+${sheetOverrides}
 <Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
 </Types>`,
     },
@@ -197,20 +271,24 @@ export function buildXlsx(headers: string[], rows: CellValue[][], sheetTitle = '
       name: 'xl/workbook.xml',
       data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
-<sheets><sheet name="${escapeXml(sheetName)}" sheetId="1" r:id="rId1"/></sheets>
+<sheets>${sheetTags}</sheets>
 </workbook>`,
     },
     {
       name: 'xl/_rels/workbook.xml.rels',
       data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
-<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+${sheetRelTags}
+<Relationship Id="rId${built.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
 </Relationships>`,
     },
     { name: 'xl/styles.xml', data: STYLES },
-    { name: 'xl/worksheets/sheet1.xml', data: sheet },
   ];
+
+  built.forEach((s, i) => {
+    parts.push({ name: `xl/worksheets/sheet${i + 1}.xml`, data: s.xml });
+    if (s.rels) parts.push({ name: `xl/worksheets/_rels/sheet${i + 1}.xml.rels`, data: s.rels });
+  });
 
   return zipStore(parts.map((p) => ({ name: p.name, data: enc.encode(p.data) })));
 }

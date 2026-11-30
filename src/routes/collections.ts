@@ -1,9 +1,9 @@
 import { Elysia, t } from 'elysia';
-import { and, asc, desc, eq, ilike, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, ilike, inArray, or, sql } from 'drizzle-orm';
 import { db } from '../db';
 import { atlit, cabor, jadwalLatihan, klub, medali, pelatih, pengurus, prestasi, users } from '../db/schema';
 import { removeUploads } from '../lib/files';
-import { buildXlsx } from '../lib/xlsx';
+import { buildXlsx, type SheetSpec } from '../lib/xlsx';
 import { adminGuard, authGuard, authPlugin } from '../plugins/auth';
 
 // ==== Registry koleksi: tabel + field yang boleh ditulis dari client ====
@@ -125,7 +125,8 @@ const SORTABLE: Record<string, string[]> = Object.fromEntries(
 );
 
 // kolom & judul untuk export Excel (mengikuti data yang ditampilkan di tabel admin)
-const EXPORT_COLUMNS: Record<string, { key: string; label: string }[]> = {
+// `link: true` → sel berisi tautan ke berkas upload (KK/Akte/KTP/Foto/piagam)
+const EXPORT_COLUMNS: Record<string, { key: string; label: string; link?: boolean }[]> = {
   atlit: [
     { key: 'nama', label: 'Nama' },
     { key: 'tempatLahir', label: 'Tempat Lahir' },
@@ -134,6 +135,10 @@ const EXPORT_COLUMNS: Record<string, { key: string; label: string }[]> = {
     { key: 'alamat', label: 'Alamat' },
     { key: 'cabor', label: 'Cabang Olahraga' },
     { key: 'proyeksiPorprov', label: 'Proyeksi Porprov X' },
+    { key: 'kk', label: 'Kartu Keluarga', link: true },
+    { key: 'akte', label: 'Akte Kelahiran', link: true },
+    { key: 'ktp', label: 'KTP', link: true },
+    { key: 'foto', label: 'Foto', link: true },
   ],
   pelatih: [
     { key: 'nama', label: 'Nama' },
@@ -187,6 +192,22 @@ const EXPORT_TITLE: Record<string, string> = {
   pengurus: 'Data Pengurus',
   cabor: 'Data Cabor',
 };
+
+// URL absolut untuk hyperlink Excel. Berkas upload disimpan relatif (/uploads/...),
+// sedangkan Excel hanya bisa membuka tautan absolut — origin diambil dari request
+// (menghormati reverse proxy lewat x-forwarded-proto/host).
+function absoluteUrl(value: string, request: Request): string | null {
+  if (/^https?:\/\//i.test(value)) return value;
+  if (!value.startsWith('/')) return null;
+  const u = new URL(request.url);
+  const proto = request.headers.get('x-forwarded-proto')?.split(',')[0]?.trim() || u.protocol.replace(':', '');
+  const host = request.headers.get('x-forwarded-host')?.split(',')[0]?.trim() || u.host;
+  try {
+    return new URL(value, `${proto}://${host}`).toString();
+  } catch {
+    return null;
+  }
+}
 
 // field yang dicari saat ?q= (ILIKE — ponytail: full scan; tambah index pg_trgm GIN kalau data tembus 100rb+ baris)
 const SEARCH: Record<string, string[]> = {
@@ -414,7 +435,7 @@ for (const [name, table] of Object.entries(TABLES)) {
   // ===== export Excel (khusus admin) — seluruh baris hasil filter, bukan hanya satu halaman =====
   collectionRoutes.get(
     `/api/export/${name}`,
-    async function exportExcel({ user, isAdmin, query, set }) {
+    async function exportExcel({ user, isAdmin, query, set, request }) {
       const conds: any[] = [];
       if (owned && !isAdmin) conds.push(eq(table.createdBy, user!.username));
       if (name === 'medali' && query.periode) conds.push(eq(table.periode, query.periode));
@@ -433,14 +454,48 @@ for (const [name, table] of Object.entries(TABLES)) {
       const body = rows.map((row) =>
         columns.map((c) => {
           const v = row[c.key];
-          return v == null ? '' : typeof v === 'number' ? v : String(v);
+          if (v == null || v === '') return '';
+          if (c.link) {
+            const href = typeof v === 'string' ? absoluteUrl(v, request) : null;
+            return href ? { text: 'Lihat', href } : typeof v === 'number' ? v : String(v);
+          }
+          return typeof v === 'number' ? v : String(v);
         }),
       );
-      const bytes = buildXlsx(
-        columns.map((c) => c.label),
-        body,
-        EXPORT_TITLE[name] ?? name,
-      );
+      const sheets: SheetSpec[] = [
+        { title: EXPORT_TITLE[name] ?? name, headers: columns.map((c) => c.label), rows: body },
+      ];
+
+      // atlit: sheet kedua berisi daftar prestasi + tautan piagam
+      if (name === 'atlit' && rows.length) {
+        const byId = new Map(rows.map((r) => [r.id, r]));
+        // subquery: hanya prestasi milik atlit yang lolos filter, tanpa daftar IN raksasa
+        const ps = await db
+          .select()
+          .from(prestasi)
+          .where(inArray(prestasi.atlitId, db.select({ id: atlit.id }).from(atlit).where(where)))
+          .orderBy(desc(prestasi.tahun), asc(prestasi.id));
+        // ikuti urutan atlit di sheet pertama (sort stabil)
+        const orderOf = new Map(rows.map((r, i) => [r.id, i]));
+        ps.sort((a: any, b: any) => (orderOf.get(a.atlitId) ?? 0) - (orderOf.get(b.atlitId) ?? 0));
+        sheets.push({
+          title: 'Prestasi Atlit',
+          headers: ['Nama Atlit', 'Cabang Olahraga', 'Nama Prestasi', 'Tahun', 'Tingkat', 'Piagam'],
+          rows: ps.map((p: any) => {
+            const a = byId.get(p.atlitId);
+            const href = p.piagam ? absoluteUrl(p.piagam, request) : null;
+            return [
+              a?.nama ?? '',
+              a?.cabor ?? '',
+              p.nama,
+              p.tahun || '',
+              p.tingkat,
+              href ? { text: 'Lihat', href } : p.piagam,
+            ];
+          }),
+        });
+      }
+      const bytes = buildXlsx(sheets);
 
       const slug = (EXPORT_TITLE[name] ?? name).replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
       const filename = `${slug}-${new Date().toISOString().slice(0, 10)}.xlsx`;
@@ -463,7 +518,7 @@ for (const [name, table] of Object.entries(TABLES)) {
       }),
       detail: {
         ...detail,
-        description: `Unduh data ${name} sebagai berkas Excel (.xlsx) — seluruh baris, mengikuti filter q/periode dan urutan sort/dir yang sama dengan tabel. Khusus admin.`,
+        description: `Unduh data ${name} sebagai berkas Excel (.xlsx) — seluruh baris, mengikuti filter q/periode dan urutan sort/dir yang sama dengan tabel. Untuk atlit, berkas KK/Akte/KTP/Foto berupa tautan yang bisa diklik dan daftar prestasi + piagam ada di sheet "Prestasi Atlit". Khusus admin.`,
       },
     },
   );

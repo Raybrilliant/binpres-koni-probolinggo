@@ -42,6 +42,7 @@ dipakai sama sekali — backend ini satu-satunya sumber data.
 | PATCH/DELETE | `/api/{koleksi}/:id` | Ubah & hapus |
 | GET | `/api/stats` | Agregasi statistik dashboard (GROUP BY di SQL, khusus admin) |
 | POST | `/api/upload` | Unggah gambar/PDF **maks 3MB** → `{ url }` (gambar dikonversi WebP) |
+| GET | `/api/export/{koleksi}?q&periode&sort&dir` | Unduh `.xlsx` seluruh baris (filter & urutan sama dengan list; **khusus admin**). Atlit: kolom KK/Akte/KTP/Foto berisi tautan berkas yang bisa diklik + sheet **Prestasi Atlit** (daftar prestasi & tautan piagam) |
 | GET | `/uploads/:file` | Berkas yang sudah diunggah |
 | GET | `/swagger` | Dokumentasi OpenAPI interaktif |
 
@@ -50,6 +51,7 @@ Catatan:
 - `cabor` (46 cabang, khusus admin) di-CRUD lewat koleksi generik; seed awal: `bun run cabor:seed` (idempotent). Nama unik case-insensitive — duplikat ditolak 409. Data lama yang memakai nama cabor yang dihapus tetap tersimpan (kolom teks, tanpa FK).
 - RBAC: admin (`cabor = Semua` / role selain Operator) melihat semuanya; operator hanya melihat & mengubah data yang ia buat (`createdBy`), dan cabor data yang ia buat dikunci ke cabor akunnya di sisi server.
 - Field dokumen (kk/akte/ktp/piagam/fileLisensi/foto) berisi URL hasil `/api/upload`, bukan lagi link Google Drive.
+- Tautan berkas di Excel dibuat absolut dari origin request (menghormati `x-forwarded-proto`/`x-forwarded-host` bila di belakang reverse proxy).
 - Menghapus data otomatis menghapus berkas terkait; mengganti dokumen menghapus berkas lamanya.
 
 ## Keamanan & performa
