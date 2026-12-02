@@ -1,1 +1,15 @@
 @import "tailwindcss";
+
+/* --- dasar mobile --- */
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+/* iOS auto-zoom saat input difokus bila font < 16px → paksa 16px di layar kecil */
+@media (max-width: 640px) {
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}

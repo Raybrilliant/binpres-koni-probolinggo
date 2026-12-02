@@ -227,33 +227,33 @@
         </div>
 
         <!-- 3 floating glass cards -->
-        <div class="pointer-events-auto absolute -left-6 top-8 sm:-left-12">
-          <div data-tilt="t1" role="figure" aria-label="Statistik atlet terdaftar" class="stat-card flex h-28 w-36 cursor-pointer flex-col justify-between rounded-2xl border border-white/30 p-4 shadow-2xl shadow-black/20 will-change-transform" onmousemove={bindTilt} onmouseleave={unbindTilt}>
+        <div class="pointer-events-auto absolute -left-2 top-4 sm:-left-12 sm:top-8">
+          <div data-tilt="t1" role="figure" aria-label="Statistik atlet terdaftar" class="stat-card flex h-24 w-32 cursor-pointer flex-col justify-between rounded-2xl border border-white/30 p-3 shadow-2xl shadow-black/20 will-change-transform sm:h-28 sm:w-36 sm:p-4" onmousemove={bindTilt} onmouseleave={unbindTilt}>
             <div class="shine absolute inset-0 rounded-2xl bg-linear-to-tr from-transparent via-white/25 to-transparent"></div>
-            <span class="text-xl leading-none">🏃</span>
+            <span class="text-lg leading-none sm:text-xl">🏃</span>
             <div>
-              <p class="stat-num text-2xl font-extrabold leading-none" data-target={stats.atlit}>{stats.atlit}</p>
-              <p class="mt-1 text-[11px] font-medium leading-tight text-white/90">Atlit Terdaftar</p>
+              <p class="stat-num text-xl font-extrabold leading-none sm:text-2xl" data-target={stats.atlit}>{stats.atlit}</p>
+              <p class="mt-1 text-[10px] font-medium leading-tight text-white/90 sm:text-[11px]">Atlit Terdaftar</p>
             </div>
           </div>
         </div>
-        <div class="absolute -right-4 top-1/2 sm:-right-10">
-          <div data-tilt="t2" role="figure" aria-label="Statistik pelatih terdaftar" class="stat-card flex h-28 w-36 cursor-pointer flex-col justify-between rounded-2xl border border-white/30 p-4 shadow-2xl shadow-black/20 will-change-transform" onmousemove={bindTilt} onmouseleave={unbindTilt}>
+        <div class="absolute -right-2 top-[45%] sm:top-1/2 sm:-right-10">
+          <div data-tilt="t2" role="figure" aria-label="Statistik pelatih terdaftar" class="stat-card flex h-24 w-32 cursor-pointer flex-col justify-between rounded-2xl border border-white/30 p-3 shadow-2xl shadow-black/20 will-change-transform sm:h-28 sm:w-36 sm:p-4" onmousemove={bindTilt} onmouseleave={unbindTilt}>
             <div class="shine absolute inset-0 rounded-2xl bg-linear-to-tr from-transparent via-white/25 to-transparent"></div>
-            <span class="text-xl leading-none">🎯</span>
+            <span class="text-lg leading-none sm:text-xl">🎯</span>
             <div>
-              <p class="stat-num text-2xl font-extrabold leading-none" data-target={stats.pelatih}>{stats.pelatih}</p>
-              <p class="mt-1 text-[11px] font-medium leading-tight text-white/90">Pelatih Terdaftar</p>
+              <p class="stat-num text-xl font-extrabold leading-none sm:text-2xl" data-target={stats.pelatih}>{stats.pelatih}</p>
+              <p class="mt-1 text-[10px] font-medium leading-tight text-white/90 sm:text-[11px]">Pelatih Terdaftar</p>
             </div>
           </div>
         </div>
-        <div class="absolute -bottom-6 left-1/4">
-          <div data-tilt="t3" role="figure" aria-label="Statistik perguruan terdaftar" class="stat-card flex h-28 w-36 cursor-pointer flex-col justify-between rounded-2xl border border-white/30 p-4 shadow-2xl shadow-black/20 will-change-transform" onmousemove={bindTilt} onmouseleave={unbindTilt}>
+        <div class="absolute -bottom-4 left-[18%] sm:-bottom-6 sm:left-1/4">
+          <div data-tilt="t3" role="figure" aria-label="Statistik perguruan terdaftar" class="stat-card flex h-24 w-32 cursor-pointer flex-col justify-between rounded-2xl border border-white/30 p-3 shadow-2xl shadow-black/20 will-change-transform sm:h-28 sm:w-36 sm:p-4" onmousemove={bindTilt} onmouseleave={unbindTilt}>
             <div class="shine absolute inset-0 rounded-2xl bg-linear-to-tr from-transparent via-white/25 to-transparent"></div>
-            <span class="text-xl leading-none">🏟️</span>
+            <span class="text-lg leading-none sm:text-xl">🏟️</span>
             <div>
-              <p class="stat-num text-2xl font-extrabold leading-none" data-target={stats.klub}>{stats.klub}</p>
-              <p class="mt-1 text-[11px] font-medium leading-tight text-white/90">Perguruan Terdaftar</p>
+              <p class="stat-num text-xl font-extrabold leading-none sm:text-2xl" data-target={stats.klub}>{stats.klub}</p>
+              <p class="mt-1 text-[10px] font-medium leading-tight text-white/90 sm:text-[11px]">Perguruan Terdaftar</p>
             </div>
           </div>
         </div>

@@ -52,6 +52,18 @@
   const allowedView = $derived(isAdmin || !['dashboard', 'users', 'pengurus', 'cabor'].includes(view));
 
   const totalPages = $derived(Math.max(1, Math.ceil(list.total / PER_PAGE)));
+  // jendela nomor halaman (maks ~7 tombol) agar pagination tidak meluber di mobile
+  const pageWindow = $derived.by((): (number | '…')[] => {
+    const n = totalPages;
+    const cur = list.page;
+    if (n <= 7) return Array.from({ length: n }, (_, i) => i + 1);
+    const out: (number | '…')[] = [1];
+    if (cur > 3) out.push('…');
+    for (let p = Math.max(2, cur - 1); p <= Math.min(n - 1, cur + 1); p++) out.push(p);
+    if (cur < n - 2) out.push('…');
+    out.push(n);
+    return out;
+  });
 
   $effect(() => {
     if (!allowedView) view = 'atlit';
@@ -550,10 +562,10 @@
                     </td>
                   {/each}
                   <td class="whitespace-nowrap px-3 py-3 text-right">
-                    <button disabled={busy} class="rounded-lg bg-emerald-100 px-3 py-1.5 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-200 disabled:opacity-50" onclick={(e) => { e.stopPropagation(); openDetail(row); }}>👁️ Detail</button>
-                    <button disabled={busy} class="ml-1 rounded-lg bg-amber-100 px-3 py-1.5 text-xs font-semibold text-amber-700 transition hover:bg-amber-200 disabled:opacity-50" onclick={(e) => { e.stopPropagation(); goToEdit(i); }}>✏️ Edit</button>
-                    {#if active.id === 'medali'}<button disabled={busy} class="ml-1 rounded-lg bg-blue-100 px-3 py-1.5 text-xs font-semibold text-blue-700 transition hover:bg-blue-200 disabled:opacity-50" onclick={(e) => { e.stopPropagation(); goToEdit(i); }}>🏅 Perolehan</button>{/if}
-                    <button disabled={busy} class="ml-1 rounded-lg bg-red-100 px-3 py-1.5 text-xs font-semibold text-red-700 transition hover:bg-red-200 disabled:opacity-50" onclick={(e) => { e.stopPropagation(); remove(i); }}>{#if busy}⏳{:else}🗑️{/if} Hapus</button>
+                    <button disabled={busy} aria-label="Detail" class="rounded-lg bg-emerald-100 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-200 disabled:opacity-50" onclick={(e) => { e.stopPropagation(); openDetail(row); }}>👁️<span class="hidden sm:inline"> Detail</span></button>
+                    <button disabled={busy} aria-label="Edit" class="ml-1 rounded-lg bg-amber-100 px-2.5 py-1.5 text-xs font-semibold text-amber-700 transition hover:bg-amber-200 disabled:opacity-50" onclick={(e) => { e.stopPropagation(); goToEdit(i); }}>✏️<span class="hidden sm:inline"> Edit</span></button>
+                    {#if active.id === 'medali'}<button disabled={busy} aria-label="Perolehan" class="ml-1 rounded-lg bg-blue-100 px-2.5 py-1.5 text-xs font-semibold text-blue-700 transition hover:bg-blue-200 disabled:opacity-50" onclick={(e) => { e.stopPropagation(); goToEdit(i); }}>🏅<span class="hidden sm:inline"> Perolehan</span></button>{/if}
+                    <button disabled={busy} aria-label="Hapus" class="ml-1 rounded-lg bg-red-100 px-2.5 py-1.5 text-xs font-semibold text-red-700 transition hover:bg-red-200 disabled:opacity-50" onclick={(e) => { e.stopPropagation(); remove(i); }}>{#if busy}⏳{:else}🗑️{/if}<span class="hidden sm:inline"> Hapus</span></button>
                   </td>
                 </tr>
               {:else}
@@ -566,10 +578,14 @@
 
         <div class="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm">
           <span class="text-gray-500">Halaman {list.page} dari {totalPages} · {list.total} data</span>
-          <div class="flex gap-1">
+          <div class="flex flex-wrap gap-1">
             <button class="rounded-lg border px-3 py-1.5 transition {list.page === 1 ? 'text-gray-300' : 'hover:bg-blue-50'}" disabled={list.page === 1} onclick={() => gotoPage(list.page - 1)}>‹ Prev</button>
-            {#each Array(totalPages) as _, i (i)}
-              <button class="rounded-lg border px-3 py-1.5 font-semibold transition {list.page === i + 1 ? 'border-blue-600 bg-blue-600 text-white' : 'hover:bg-blue-50'}" onclick={() => gotoPage(i + 1)}>{i + 1}</button>
+            {#each pageWindow as p, i (i)}
+              {#if p === '…'}
+                <span class="px-1.5 py-1.5 text-gray-400">…</span>
+              {:else}
+                <button class="rounded-lg border px-3 py-1.5 font-semibold transition {list.page === p ? 'border-blue-600 bg-blue-600 text-white' : 'hover:bg-blue-50'}" onclick={() => gotoPage(p)}>{p}</button>
+              {/if}
             {/each}
             <button class="rounded-lg border px-3 py-1.5 transition {list.page === totalPages ? 'text-gray-300' : 'hover:bg-blue-50'}" disabled={list.page === totalPages} onclick={() => gotoPage(list.page + 1)}>Next ›</button>
           </div>
@@ -591,7 +607,7 @@
         role="dialog"
         aria-modal="true"
         tabindex="-1"
-        class="relative mx-auto mt-[7vh] max-h-[80vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white shadow-2xl ring-1 ring-gray-100 focus:outline-none"
+        class="relative mx-auto mt-4 max-h-[calc(100dvh-2rem)] w-full max-w-lg overflow-y-auto overscroll-contain rounded-2xl bg-white shadow-2xl ring-1 ring-gray-100 focus:outline-none sm:mt-[7vh] sm:max-h-[80vh]"
         in:scale={{ start: 0.95, duration: 180 }}
         out:fade={{ duration: 150 }}>
         <div class="flex items-center justify-between border-b border-gray-100 px-6 py-4">
