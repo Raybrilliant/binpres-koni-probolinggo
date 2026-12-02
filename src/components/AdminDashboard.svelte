@@ -284,7 +284,7 @@
 
   <!-- Sidebar -->
   <aside
-    class="sidebar fixed inset-y-0 left-0 z-40 flex h-screen w-64 shrink-0 flex-col bg-linear-to-b from-blue-700 via-blue-600 to-blue-800 text-white shadow-2xl transition-transform duration-300 lg:sticky lg:top-0 lg:translate-x-0 {sidebarOpen
+    class="sidebar fixed inset-y-0 left-0 z-40 flex h-dvh w-64 shrink-0 flex-col bg-linear-to-b from-blue-700 via-blue-600 to-blue-800 text-white shadow-2xl transition-transform duration-300 lg:sticky lg:top-0 lg:translate-x-0 {sidebarOpen
       ? 'translate-x-0'
       : '-translate-x-full'}">
     <div class="flex items-center gap-3 px-5 py-6">
@@ -295,7 +295,7 @@
       </div>
     </div>
 
-    <nav class="flex-1 overflow-y-auto px-3 pb-4 text-sm">
+    <nav class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-4 text-sm">
       {#if isAdmin}
         <button
           class="sidebar-item mb-1 flex w-full items-center gap-3 rounded-xl px-3 py-2.5 transition-colors {view === 'dashboard' ? 'bg-white font-semibold text-blue-600 shadow-md' : 'hover:bg-blue-500/40'}"
@@ -335,7 +335,7 @@
       {/if}
     </nav>
 
-    <div class="mx-4 mb-3 rounded-xl bg-blue-900/40 p-3 text-[11px] text-blue-100">
+    <div class="mx-4 mb-3 shrink-0 rounded-xl bg-blue-900/40 p-3 text-[11px] text-blue-100">
       <p>{auth.user.nama} <span class="text-blue-200">({auth.user.cabor})</span></p>
       <button class="mt-2 w-full rounded-lg bg-white/10 py-1.5 font-semibold text-white transition hover:bg-white/20" onclick={() => logout()}>Logout</button>
     </div>
